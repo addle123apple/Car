@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>賽車冒險修正版</title>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; background: #333; font-family: -apple-system, sans-serif; touch-action: none; }
+        canvas { display: block; background: #555; margin: 0 auto; }
+        #ui {
+            position: absolute; top: 40px; left: 0; width: 100%;
+            text-align: center; color: #FFEB3B; font-size: 50px; font-weight: 900;
+            pointer-events: none; text-shadow: 3px 3px 0 #000; z-index: 100;
+        }
+        #msg {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.7); display: flex; justify-content: center;
+            align-items: center; z-index: 1000;
+        }
+        .box {
+            background: white; padding: 30px; border-radius: 30px; text-align: center; width: 80%;
+        }
+        button { 
+            font-size: 30px; padding: 15px 50px; border-radius: 50px; border: none; 
+            background: #4CAF50; color: white; font-weight: bold; box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+        }
+        p { font-size: 20px; color: #444; margin-bottom: 20px; }
+    </style>
+</head>
+<body>
+
+<div id="ui"><span id="score">0</span></div>
+
+<div id="msg">
+    <div class="box">
+        <h2 id="title">🚗 準備好了嗎？</h2>
+        <p id="desc">躲開 🚧 🌵 🪨<br>吃到 💎 加分！</p>
+        <button id="start-btn">開始遊戲</button>
+    </div>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const msgEl = document.getElementById('msg');
+    const startBtn = document.getElementById('start-btn');
+
+    let gameActive = false;
+    let score = 0;
+    let carPos = 1; 
+    let speed = 4;
+    let items = [];
+    let frame = 0;
+    let audioCtx = null;
+
+    function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // 關鍵修正：在按鈕點擊時才初始化 AudioContext
+    function playSound(freq, type='sine', duration=0.1) {
+        try {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            gain.gain.setValueAtTime(0.05, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.start(); osc.stop(audioCtx.currentTime + duration);
+        } catch(e) { console.log("Audio Error"); }
+    }
+
+    startBtn.onclick = function() {
+        startGame();
+    };
+
+    function startGame() {
+        gameActive = true;
+        score = 0;
+        scoreEl.innerText = "0";
+        speed = 4;
+        items = [];
+        carPos = 1;
+        frame = 0;
+        msgEl.style.display = 'none';
+        playSound(523, 'sine', 0.2);
+        requestAnimationFrame(loop); // 確保從這裡啟動循環
+    }
+
+    function gameOver() {
+        gameActive = false;
+        playSound(150, 'sawtooth', 0.4);
+        document.getElementById('title').innerText = "💥 撞到了！";
+        document.getElementById('desc').innerText = `得分：${score}`;
+        startBtn.innerText = "再玩一次";
+        msgEl.style.display = 'flex';
+    }
+
+    window.addEventListener('touchstart', (e) => {
+        if (!gameActive) return;
+        const x = e.touches[0].clientX;
+        if (x < window.innerWidth / 2) {
+            if (carPos > 0) { carPos--; playSound(800, 'sine', 0.05); }
+        } else {
+            if (carPos < 2) { carPos++; playSound(800, 'sine', 0.05); }
+        }
+        e.preventDefault();
+    }, {passive: false});
+
+    function drawCar(x, y) {
+        ctx.fillStyle = "#FF5252";
+        ctx.beginPath();
+        const w = 50, h = 90, r = 10;
+        ctx.roundRect ? ctx.roundRect(x-w/2, y-h/2, w, h, r) : ctx.rect(x-w/2, y-h/2, w, h);
+        ctx.fill();
+        ctx.fillStyle = "#333";
+        ctx.fillRect(x - 18, y - 25, 36, 25);
+        ctx.fillStyle = "#81D4FA";
+        ctx.fillRect(x - 14, y - 22, 28, 18);
+        ctx.fillStyle = "#222";
+        ctx.fillRect(x - 30, y - 35, 10, 25);
+        ctx.fillRect(x + 20, y - 35, 10, 25);
+        ctx.fillRect(x - 30, y + 15, 10, 25);
+        ctx.fillRect(x + 20, y + 15, 10, 25);
+    }
+
+    function loop() {
+        if (!gameActive) return;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        frame++;
+
+        // 畫路
+        ctx.strokeStyle = "rgba(255,255,255,0.5)";
+        ctx.setLineDash([40, 60]);
+        ctx.lineWidth = 6;
+        ctx.lineDashOffset = -frame * speed;
+        const laneW = canvas.width / 3;
+        ctx.beginPath();
+        ctx.moveTo(laneW, 0); ctx.lineTo(laneW, canvas.height);
+        ctx.moveTo(laneW * 2, 0); ctx.lineTo(laneW * 2, canvas.height);
+        ctx.stroke();
+
+        if (frame % 50 === 0) {
+            const types = ['🚧', '🌵', '🪨', '💎'];
+            const emoji = types[Math.floor(Math.random() * types.length)];
+            items.push({ 
+                type: (emoji === '💎' ? 'good' : 'bad'), 
+                emoji: emoji,
+                xPos: Math.floor(Math.random() * 3), 
+                y: -100 
+            });
+            if (speed < 15) speed += 0.05;
+        }
+
+        const carX = (carPos * laneW) + (laneW / 2);
+        const carY = canvas.height - 120;
+
+        for (let i = items.length - 1; i >= 0; i--) {
+            let item = items[i];
+            item.y += speed;
+            const targetX = (item.xPos * laneW) + (laneW / 2);
+            
+            ctx.font = "60px serif";
+            ctx.textAlign = "center";
+            ctx.fillText(item.emoji, targetX, item.y);
+
+            if (item.xPos === carPos && item.y > carY - 60 && item.y < carY + 40) {
+                if (item.type === 'good') {
+                    score += 5;
+                    scoreEl.innerText = score;
+                    items.splice(i, 1);
+                    playSound(1200, 'sine', 0.1);
+                } else {
+                    gameOver();
+                    return;
+                }
+            }
+            if (item.y > canvas.height + 100) {
+                if (item.type === 'bad') { score++; scoreEl.innerText = score; }
+                items.splice(i, 1);
+            }
+        }
+        drawCar(carX, carY);
+        requestAnimationFrame(loop);
+    }
+</script>
+</body>
+</html>
